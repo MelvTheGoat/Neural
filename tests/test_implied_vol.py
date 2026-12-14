@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from volsurf.pricing import bs_price, implied_vol
+from volsurf.pricing import bs_price, bs_vega, implied_vol
 
 
 def test_round_trip_random_options():
@@ -28,7 +28,8 @@ def test_round_trip_random_options():
     repriced = bs_price(S, K[ok], T[ok], r[ok], iv[ok], q[ok], is_call[ok])
     np.testing.assert_allclose(repriced, price[ok], atol=1e-8)
 
-    vega_ok = ok & (price > 1e-4)
+    # Where vega is not tiny, the vol itself must be recovered exactly.
+    vega_ok = ok & (bs_vega(S, K, T, r, sigma, q) > 1e-3)
     np.testing.assert_allclose(iv[vega_ok], sigma[vega_ok], atol=1e-6)
 
 

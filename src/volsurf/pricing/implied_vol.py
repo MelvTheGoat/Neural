@@ -43,7 +43,7 @@ def implied_vol_black76(
     T,
     discount=1.0,
     is_call=True,
-    tol: float = 1e-10,
+    tol: float = 1e-12,
     max_iter: int = 100,
 ):
     """Implied Black-76 volatility. Returns NaN where no valid vol exists."""

@@ -63,3 +63,21 @@ def test_training_beats_persistence_on_learnable_data(tmp_path):
 
     model, cfg2, norm, grid = load_checkpoint(tmp_path / "model.pt")
     assert cfg2.model == "mlp" and grid == hist.grid
+
+
+def test_ensemble_round_trip(tmp_path):
+    import torch
+
+    from volsurf.models.neural import Ensemble
+
+    hist = _toy_history(n=200)
+    cfg = TrainConfig(
+        model="mlp", model_kwargs={"hidden": 8, "depth": 1}, lookback=2, epochs=2, n_seeds=3
+    )
+    res = train(hist, cfg, tmp_path, verbose=False)
+    assert isinstance(res.model, Ensemble) and len(res.model.members) == 3
+    model, *_ = load_checkpoint(tmp_path / "model.pt")
+    xs, xe, _, _ = res.windows.arrays(res.split.test)
+    a = res.model(torch.from_numpy(xs), torch.from_numpy(xe))
+    b = model(torch.from_numpy(xs), torch.from_numpy(xe))
+    assert torch.allclose(a, b)

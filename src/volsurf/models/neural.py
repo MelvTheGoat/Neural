@@ -146,3 +146,18 @@ def build_model(name: str, grid_shape, n_exo: int, lookback: int, **kwargs) -> n
     if name not in MODEL_REGISTRY:
         raise ValueError(f"unknown model {name!r}, choose from {sorted(MODEL_REGISTRY)}")
     return MODEL_REGISTRY[name](grid_shape, n_exo, lookback, **kwargs)
+
+
+class Ensemble(nn.Module):
+    """Average of several networks trained with different seeds.
+
+    When the signal is weak, single networks latch onto different bits of noise.
+    Averaging them cancels much of that noise and gives a steadier forecast.
+    """
+
+    def __init__(self, members: list[nn.Module]):
+        super().__init__()
+        self.members = nn.ModuleList(members)
+
+    def forward(self, x_surf, x_exo):
+        return torch.stack([m(x_surf, x_exo) for m in self.members]).mean(0)

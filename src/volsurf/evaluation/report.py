@@ -112,7 +112,7 @@ def _markdown(table: pd.DataFrame, hist, test, horizon, explained) -> str:
     lines = [
         f"Test period {start} to {end} ({len(test)} days), horizon {horizon} day(s).",
         "Errors in implied vol points. PCA explains "
-        f"{100 * explained:.1f}% of surface variance with 5 factors.",
+        f"{100 * explained:.2f}% of surface variance with 5 factors.",
         "",
         "| model | " + " | ".join(t.columns) + " |",
         "|---|" + "---:|" * len(t.columns),

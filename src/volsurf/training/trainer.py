@@ -48,7 +48,6 @@ class TrainResult:
 
 
 def _set_seed(seed: int):
-    np.random.seed(seed)
     torch.manual_seed(seed)
 
 

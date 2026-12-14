@@ -1,0 +1,16 @@
+model: mlp
+model_kwargs:
+  hidden: 256
+  depth: 3
+  dropout: 0.1
+  use_days: 5
+lookback: 20
+horizon: 1
+epochs: 80
+batch_size: 64
+lr: 0.001
+weight_decay: 0.0001
+patience: 12
+lam_calendar: 1.0
+lam_butterfly: 1.0
+seed: 0

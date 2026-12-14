@@ -108,19 +108,17 @@ class SurfaceWindows:
         self.norm = Normalizer.fit(self.iv, self.exo, train_idx, self.horizon)
         return self.norm
 
-    def arrays(self, idx: np.ndarray):
-        """Return model-ready float32 arrays for sample indices `idx`."""
+    def inputs(self, idx: np.ndarray):
+        """Model inputs only (works for the latest date, whose future is unknown)."""
         assert self.norm is not None, "call fit_normalizer first"
         n = self.norm
-        L, h = self.lookback, self.horizon
-        win = idx[:, None] + np.arange(-L + 1, 1)[None, :]
+        win = idx[:, None] + np.arange(-self.lookback + 1, 1)[None, :]
         x_surf = (self.iv[win] - n.iv_mean) / n.iv_std  # (N, L, T, M)
         x_exo = (self.exo[win] - n.exo_mean) / n.exo_std  # (N, L, F)
-        today = self.iv[idx]
-        y = (self.iv[idx + h] - today) / n.dy_std  # (N, T, M)
-        return (
-            x_surf.astype(np.float32),
-            x_exo.astype(np.float32),
-            y.astype(np.float32),
-            today.astype(np.float32),
-        )
+        return x_surf.astype(np.float32), x_exo.astype(np.float32), self.iv[idx].astype(np.float32)
+
+    def arrays(self, idx: np.ndarray):
+        """Model-ready float32 arrays (inputs, target, today) for sample indices `idx`."""
+        x_surf, x_exo, today = self.inputs(idx)
+        y = (self.iv[idx + self.horizon] - today) / self.norm.dy_std  # (N, T, M)
+        return x_surf, x_exo, y.astype(np.float32), today

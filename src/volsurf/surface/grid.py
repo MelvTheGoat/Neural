@@ -56,10 +56,10 @@ class SurfaceGrid:
         for d in self.tenors_days:
             if d < 30:
                 out.append(f"{d}d")
-            elif d < 365:
-                out.append(f"{round(d / 30.4)}m")
+            elif d % 365 == 0:
+                out.append(f"{d // 365}y")
             else:
-                out.append(f"{d / 365:g}y")
+                out.append(f"{round(d / 30.4)}m")
         return out
 
 

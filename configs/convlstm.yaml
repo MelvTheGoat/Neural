@@ -1,0 +1,15 @@
+model: convlstm
+model_kwargs:
+  hidden: 32
+  layers: 2
+  kernel: 3
+lookback: 20
+horizon: 1
+epochs: 60
+batch_size: 64
+lr: 0.001
+weight_decay: 0.0001
+patience: 10
+lam_calendar: 1.0
+lam_butterfly: 1.0
+seed: 0

@@ -27,7 +27,7 @@ import numpy as np
 from volsurf.surface.svi import SVIFit, svi_total_variance
 
 DEFAULT_TENORS = (14, 30, 60, 91, 182, 273, 365, 547, 730)
-DEFAULT_MONEYNESS = tuple(np.round(np.linspace(-0.6, 0.3, 10), 4))
+DEFAULT_MONEYNESS = tuple(np.round(np.linspace(-0.6, 0.2, 9), 4))
 
 
 @dataclass(frozen=True)

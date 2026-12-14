@@ -54,6 +54,8 @@ def validate_chain(df: pd.DataFrame) -> pd.DataFrame:
         out[col] = pd.to_numeric(out[col], errors="coerce").astype(float)
 
     out = out[out["expiry"] > out["date"]]
-    return out[CHAIN_COLUMNS].sort_values(["date", "expiry", "option_type", "strike"]).reset_index(
-        drop=True
+    return (
+        out[CHAIN_COLUMNS]
+        .sort_values(["date", "expiry", "option_type", "strike"])
+        .reset_index(drop=True)
     )

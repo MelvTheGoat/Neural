@@ -243,7 +243,9 @@ def simulate_chain(cfg: MarketConfig | None = None, state: pd.DataFrame | None =
                 fair = bs_price(S, strikes, tau, r, vol, q, is_call)
                 # spread is wider for high-vega options and has a floor of one tick
                 d = np.log(F / strikes) / sd + 0.5 * sd
-                vega = S * np.exp(-q * tau) * np.exp(-0.5 * d * d) / np.sqrt(2 * np.pi) * np.sqrt(tau)
+                vega = (
+                    S * np.exp(-q * tau) * np.exp(-0.5 * d * d) / np.sqrt(2 * np.pi) * np.sqrt(tau)
+                )
                 half_spread = np.maximum(cfg.spread_vol_pts * vega, cfg.tick)
                 half_spread *= rng.uniform(0.7, 1.5, strikes.size)
                 mid = fair * (1 + cfg.quote_noise * rng.standard_normal(strikes.size))

@@ -12,8 +12,10 @@ volsurf plot      --surfaces data/surfaces.npz --out reports/figures
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +38,9 @@ def cmd_simulate(a):
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     chain.to_csv(out, index=False)
-    state.to_csv(out.with_name(out.name.split(".")[0] + "_state.csv"), index_label="date")
+    stem = out.name.split(".")[0]
+    state.to_csv(out.with_name(stem + "_state.csv"), index_label="date")
+    out.with_name(stem + "_config.json").write_text(json.dumps(asdict(cfg), indent=1))
     print(f"wrote {len(chain):,} quotes to {out}")
 
 
@@ -90,6 +94,46 @@ def cmd_evaluate(a):
     table = build_report(hist, a.runs, a.out, horizon=a.horizon)
     with pd.option_context("display.width", 200, "display.precision", 4):
         print(table)
+    print(f"\nreport written to {a.out}/")
+
+
+def cmd_backtest(a):
+    from volsurf.evaluation.walkforward import run_walk_forward, write_backtest_report
+    from volsurf.surface.build import SurfaceHistory
+    from volsurf.training.trainer import TrainConfig
+
+    hist = SurfaceHistory.load(a.surfaces)
+    configs = {}
+    for path in a.configs:
+        params = _load_yaml(path)
+        params["horizon"] = a.horizon
+        if a.seeds is not None:
+            params["n_seeds"] = a.seeds
+        cfg = TrainConfig(**params)
+        configs[cfg.model] = cfg
+
+    extra = None
+    if a.sim_state:
+        from volsurf.data.simulator import MarketConfig, oracle_forecast
+
+        state = pd.read_csv(a.sim_state, index_col=0, parse_dates=True)
+        state = state.loc[pd.to_datetime(hist.dates)]
+        cfg_path = Path(a.sim_state.replace("_state.csv", "_config.json"))
+        sim_cfg = MarketConfig(**json.loads(cfg_path.read_text()))
+
+        def extra(idx, horizon):
+            return {
+                "oracle": oracle_forecast(
+                    state.iloc[idx], sim_cfg, hist.grid, hist.iv[idx], horizon
+                )
+            }
+
+    test_idx, forecasts, folds = run_walk_forward(
+        hist, configs, a.horizon, a.folds, a.test_share, extra_forecasts=extra
+    )
+    table = write_backtest_report(hist, test_idx, forecasts, folds, a.horizon, a.out)
+    with pd.option_context("display.width", 200, "display.precision", 4):
+        print(table[["rmse", "oos_r2", "dm_p", "dir_acc_atm", "arb_free_pct"]])
     print(f"\nreport written to {a.out}/")
 
 
@@ -182,6 +226,17 @@ def main(argv=None):
     s.add_argument("--horizon", type=int, default=1)
     s.add_argument("--out", default="reports")
     s.set_defaults(func=cmd_evaluate)
+
+    s = sub.add_parser("backtest", help="walk-forward backtest of all models")
+    s.add_argument("--surfaces", default="data/surfaces.npz")
+    s.add_argument("--configs", nargs="+", required=True, help="YAML files, one per model")
+    s.add_argument("--horizon", type=int, default=1)
+    s.add_argument("--folds", type=int, default=4)
+    s.add_argument("--test-share", type=float, default=0.4)
+    s.add_argument("--seeds", type=int, default=None, help="ensemble size per model")
+    s.add_argument("--sim-state", default=None, help="simulator state CSV, adds the oracle")
+    s.add_argument("--out", default="reports/backtest")
+    s.set_defaults(func=cmd_backtest)
 
     s = sub.add_parser("forecast", help="forecast the next surface from the latest data")
     s.add_argument("--surfaces", default="data/surfaces.npz")

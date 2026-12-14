@@ -81,3 +81,18 @@ def test_ensemble_round_trip(tmp_path):
     a = res.model(torch.from_numpy(xs), torch.from_numpy(xe))
     b = model(torch.from_numpy(xs), torch.from_numpy(xe))
     assert torch.allclose(a, b)
+
+
+def test_walk_forward_splits_are_purged_and_ordered():
+    from volsurf.evaluation.walkforward import walk_forward_splits
+
+    for h in (1, 5, 21):
+        splits = walk_forward_splits(3000, 20, h, n_folds=4)
+        assert len(splits) == 4
+        prev_test_end = -1
+        for sp in splits:
+            assert sp.train.max() + h < sp.val.min()
+            assert sp.val.max() + h < sp.test.min()
+            assert sp.test.min() > prev_test_end
+            prev_test_end = sp.test.max()
+        assert splits[-1].test.max() + h <= 2999

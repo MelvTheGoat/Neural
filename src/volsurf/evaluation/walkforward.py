@@ -84,8 +84,8 @@ def run_walk_forward(
             d1 = pd.Timestamp(hist.dates[sp.test[-1]]).date()
             print(f"fold {f + 1}/{len(splits)}: train {len(sp.train)}, test {d0} .. {d1}")
         fc = {"persistence": Persistence().predict(iv, sp.test)}
-        fit_idx = np.concatenate([sp.train, sp.val])
-        pca = PCAFactorVAR(n_factors=5, lags=2, horizon=horizon).fit(iv, fit_idx, exo)
+        pca = PCAFactorVAR(n_factors=5, lags=2, horizon=horizon)
+        pca.fit(iv, sp.train, exo, val_idx=sp.val)
         fc["pca_var"] = pca.predict(iv, sp.test, exo)
         for name, cfg in configs.items():
             cfg = replace(cfg, horizon=horizon)

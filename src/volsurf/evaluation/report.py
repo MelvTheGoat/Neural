@@ -54,11 +54,12 @@ def build_report(
     max_lb = max(lookbacks)
     split = chronological_split(len(hist), max_lb, horizon, val_frac, test_frac)
     test = split.test
-    train_for_baseline = np.arange(max(lookbacks) - 1, split.val.min() - horizon)
+    train_for_baseline = split.train
 
     exo = SurfaceWindows(hist, 1, horizon).exo
     forecasts = {"persistence": Persistence().predict(iv, test)}
-    pca = PCAFactorVAR(n_factors=5, lags=2, horizon=horizon).fit(iv, train_for_baseline, exo)
+    pca = PCAFactorVAR(n_factors=5, lags=2, horizon=horizon)
+    pca.fit(iv, train_for_baseline, exo, val_idx=split.val)
     forecasts["pca_var"] = pca.predict(iv, test, exo)
     for rd in run_dirs:
         name = cfgs[Path(rd).name].model

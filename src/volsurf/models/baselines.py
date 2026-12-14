@@ -46,7 +46,27 @@ class PCAFactorVAR:
             cols.append(exo[idx])
         return np.hstack(cols)
 
-    def fit(self, iv_hist: np.ndarray, train_idx: np.ndarray, exo: np.ndarray | None = None):
+    def fit(
+        self,
+        iv_hist: np.ndarray,
+        train_idx: np.ndarray,
+        exo: np.ndarray | None = None,
+        val_idx: np.ndarray | None = None,
+    ):
+        """Fit on train_idx. With val_idx, also fit a shrinkage factor alpha on the
+        validation dates (like the networks), then refit on train + val."""
+        self.alpha_ = 1.0
+        if val_idx is not None and len(val_idx):
+            self._fit(iv_hist, train_idx, exo)
+            pred = self.predict(iv_hist, val_idx, exo) - iv_hist[val_idx]
+            real = iv_hist[val_idx + self.horizon] - iv_hist[val_idx]
+            from volsurf.training.trainer import fit_alpha
+
+            self.alpha_ = fit_alpha(pred, real, self.horizon)
+            train_idx = np.concatenate([train_idx, val_idx])
+        return self._fit(iv_hist, train_idx, exo)
+
+    def _fit(self, iv_hist, train_idx, exo):
         hi = train_idx.max()
         flat = iv_hist[: hi + 1].reshape(hi + 1, -1)
         self.mean_ = flat.mean(0)
@@ -75,4 +95,4 @@ class PCAFactorVAR:
         scores = self._scores(iv_hist)
         d_scores = self._design(scores, exo if self.use_exo_ else None, idx) @ self.coef_
         d_surface = (d_scores @ self.components_).reshape(len(idx), *iv_hist.shape[1:])
-        return iv_hist[idx] + d_surface
+        return iv_hist[idx] + self.alpha_ * d_surface

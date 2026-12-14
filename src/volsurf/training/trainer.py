@@ -12,7 +12,7 @@ import torch
 
 from volsurf.models import build_model
 from volsurf.models.losses import SurfaceLoss
-from volsurf.models.neural import Ensemble
+from volsurf.models.neural import Ensemble, Shrunk
 from volsurf.surface.build import SurfaceHistory
 from volsurf.surface.grid import SurfaceGrid
 from volsurf.training.dataset import Normalizer, Split, SurfaceWindows, chronological_split
@@ -34,6 +34,8 @@ class TrainConfig:
     lam_butterfly: float = 1.0
     val_frac: float = 0.15
     test_frac: float = 0.15
+    factors: int = 0  # > 0: network works on this many principal components
+    shrink: bool = True  # scale forecasts by alpha in [0, 1] fitted on validation
     n_seeds: int = 1  # > 1 trains an ensemble and averages it
     seed: int = 0
     threads: int = 0  # 0 = torch default
@@ -62,6 +64,55 @@ def predict_changes(model, x_surf, x_exo, batch_size=256) -> np.ndarray:
     return torch.cat(out).numpy()
 
 
+def factor_basis(windows: SurfaceWindows, train_idx: np.ndarray, k: int):
+    """PCA of the normalised training surfaces -> (encoder, decoder) for FactorWrapper."""
+    n = windows.norm
+    hi = int(train_idx.max())
+    X = ((windows.iv[: hi + 1] - n.iv_mean) / n.iv_std).reshape(hi + 1, -1)
+    _, _, vt = np.linalg.svd(X - X.mean(0), full_matrices=False)
+    comp = vt[:k]
+    # a change of 1 in score j moves normalised level by comp[j]; convert that
+    # to the normalised-change units the loss works in
+    decoder = comp * (n.iv_std / n.dy_std).reshape(1, -1)
+    return comp, decoder
+
+
+def fit_alpha(pred: np.ndarray, real: np.ndarray, horizon: int, n_se: float = 1.0) -> float:
+    """How much of a forecast change to keep, from held-out data.
+
+    beta = least squares scale of the forecast change against the real change.
+    We keep only what the evidence supports: alpha = beta - n_se * se(beta),
+    clipped to [0, 1]. The standard error uses one number per date and a
+    Newey-West correction, because forecasts on nearby dates overlap. A model
+    with no real signal gets alpha ~ 0 and falls back to persistence.
+    """
+    n = len(pred)
+    a = (pred * real).reshape(n, -1).sum(1)
+    b = (pred * pred).reshape(n, -1).sum(1)
+    if b.sum() <= 0:
+        return 0.0
+    beta = a.sum() / b.sum()
+    e = a - beta * b
+    lags = max(horizon, 1)
+    var = e @ e
+    for lag in range(1, min(lags, n - 1) + 1):
+        var += 2 * (1 - lag / (lags + 1)) * (e[lag:] @ e[:-lag])
+    se = np.sqrt(max(var, 0.0)) / b.sum()
+    return float(np.clip(beta - n_se * se, 0.0, 1.0))
+
+
+def shrinkage_alpha(model, windows: SurfaceWindows, idx: np.ndarray) -> float:
+    xs, xe, y, _ = windows.arrays(idx)
+    p = predict_changes(model, torch.from_numpy(xs), torch.from_numpy(xe))
+    return fit_alpha(p, y, windows.horizon)
+
+
+def _make_model(cfg: TrainConfig, grid, n_exo: int):
+    return build_model(
+        cfg.model, grid.shape, n_exo, cfg.lookback, factors=cfg.factors, **cfg.model_kwargs
+    )
+
+
 def fit_one(windows: SurfaceWindows, split: Split, cfg: TrainConfig, seed: int, verbose=True):
     """Train one network on split.train with early stopping on split.val."""
     torch.manual_seed(seed)
@@ -70,7 +121,9 @@ def fit_one(windows: SurfaceWindows, split: Split, cfg: TrainConfig, seed: int, 
     xs_va, xe_va, y_va, today_va = _to_tensors(windows.arrays(split.val))
 
     grid = windows.hist.grid
-    model = build_model(cfg.model, grid.shape, xe_tr.shape[-1], cfg.lookback, **cfg.model_kwargs)
+    model = _make_model(cfg, grid, xe_tr.shape[-1])
+    if cfg.factors:
+        model.set_basis(*factor_basis(windows, split.train, cfg.factors))
     loss_fn = SurfaceLoss(grid, norm.dy_std, cfg.lam_calendar, cfg.lam_butterfly)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.epochs, eta_min=cfg.lr * 0.05)
@@ -159,6 +212,10 @@ def train(
         if first_history is None:
             first_history, first_best = history, best_epoch
     model = members[0] if cfg.n_seeds == 1 else Ensemble(members)
+    alpha = shrinkage_alpha(model, windows, split.val) if cfg.shrink else 1.0
+    if verbose and cfg.shrink:
+        print(f"  shrinkage alpha fitted on validation: {alpha:.3f}")
+    model = Shrunk(model, alpha)
 
     result = TrainResult(model, windows, split, first_history, cfg, first_best)
     if out_dir is not None:
@@ -189,11 +246,8 @@ def load_checkpoint(path: str | Path):
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
     cfg = TrainConfig(**ckpt["config"])
     grid = SurfaceGrid(tuple(ckpt["grid"]["tenors_days"]), tuple(ckpt["grid"]["moneyness"]))
-    members = [
-        build_model(cfg.model, grid.shape, ckpt["n_exo"], cfg.lookback, **cfg.model_kwargs)
-        for _ in range(cfg.n_seeds)
-    ]
-    model = members[0] if cfg.n_seeds == 1 else Ensemble(members)
+    members = [_make_model(cfg, grid, ckpt["n_exo"]) for _ in range(cfg.n_seeds)]
+    model = Shrunk(members[0] if cfg.n_seeds == 1 else Ensemble(members))
     model.load_state_dict(ckpt["state_dict"])
     model.eval()
     return model, cfg, Normalizer.from_dict(ckpt["normalizer"]), grid

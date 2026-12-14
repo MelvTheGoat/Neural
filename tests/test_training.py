@@ -72,10 +72,15 @@ def test_ensemble_round_trip(tmp_path):
 
     hist = _toy_history(n=200)
     cfg = TrainConfig(
-        model="mlp", model_kwargs={"hidden": 8, "depth": 1}, lookback=2, epochs=2, n_seeds=3
+        model="mlp",
+        model_kwargs={"hidden": 8, "depth": 1},
+        lookback=2,
+        epochs=2,
+        n_seeds=3,
+        factors=2,
     )
     res = train(hist, cfg, tmp_path, verbose=False)
-    assert isinstance(res.model, Ensemble) and len(res.model.members) == 3
+    assert isinstance(res.model.model, Ensemble) and len(res.model.model.members) == 3
     model, *_ = load_checkpoint(tmp_path / "model.pt")
     xs, xe, _, _ = res.windows.arrays(res.split.test)
     a = res.model(torch.from_numpy(xs), torch.from_numpy(xe))
@@ -96,3 +101,15 @@ def test_walk_forward_splits_are_purged_and_ordered():
             assert sp.test.min() > prev_test_end
             prev_test_end = sp.test.max()
         assert splits[-1].test.max() + h <= 2999
+
+
+def test_shrinkage_drops_useless_model():
+    """On pure noise, the fitted shrinkage should pull the forecast to ~persistence."""
+    rng = np.random.default_rng(3)
+    hist = _toy_history(n=400)
+    # a random walk: changes are independent of the past, so nothing is predictable
+    walk = 0.2 + np.cumsum(0.002 * rng.standard_normal(hist.w.shape), axis=0)
+    hist.w[:] = np.abs(walk) ** 2 * hist.grid.tau[None, :, None]
+    cfg = TrainConfig(model="mlp", model_kwargs={"hidden": 64}, lookback=3, epochs=15, lr=3e-3)
+    res = train(hist, cfg, verbose=False)
+    assert float(res.model.alpha) < 0.5

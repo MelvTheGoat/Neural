@@ -135,6 +135,50 @@ class ConvLSTMForecaster(nn.Module):
         return self.head(last)[:, 0]
 
 
+class FactorWrapper(nn.Module):
+    """Run a network in factor space instead of on the full grid.
+
+    The surface is projected onto K principal components (fitted on training
+    data), the inner network forecasts the change of the K factor scores, and
+    the result is mapped back to the grid. With a weak signal this matters a
+    lot: the network has K outputs instead of T*M, and grid-point noise that
+    lies outside the main factors is ignored.
+
+    encoder  (K, T*M)  scores = flattened normalised surface @ encoder.T
+    decoder  (K, T*M)  normalised change = score change @ decoder
+    """
+
+    def __init__(self, inner: nn.Module, n_factors: int, grid_shape):
+        super().__init__()
+        T, M = grid_shape
+        self.inner = inner
+        self.grid_shape = grid_shape
+        self.register_buffer("encoder", torch.zeros(n_factors, T * M))
+        self.register_buffer("decoder", torch.zeros(n_factors, T * M))
+
+    def set_basis(self, encoder, decoder):
+        self.encoder.copy_(torch.as_tensor(encoder, dtype=torch.float32))
+        self.decoder.copy_(torch.as_tensor(decoder, dtype=torch.float32))
+
+    def forward(self, x_surf, x_exo):
+        B, L = x_surf.shape[:2]
+        scores = x_surf.reshape(B, L, -1) @ self.encoder.T  # (B, L, K)
+        d_scores = self.inner(scores[..., None], x_exo)[..., 0]  # (B, K)
+        return (d_scores @ self.decoder).view(B, *self.grid_shape)
+
+
+class Shrunk(nn.Module):
+    """Scale a forecast of the change by alpha in [0, 1] (shrink toward persistence)."""
+
+    def __init__(self, model: nn.Module, alpha: float = 1.0):
+        super().__init__()
+        self.model = model
+        self.register_buffer("alpha", torch.tensor(float(alpha)))
+
+    def forward(self, x_surf, x_exo):
+        return self.alpha * self.model(x_surf, x_exo)
+
+
 MODEL_REGISTRY = {
     "mlp": MLPForecaster,
     "lstm": LSTMForecaster,
@@ -142,9 +186,17 @@ MODEL_REGISTRY = {
 }
 
 
-def build_model(name: str, grid_shape, n_exo: int, lookback: int, **kwargs) -> nn.Module:
+def build_model(
+    name: str, grid_shape, n_exo: int, lookback: int, factors: int = 0, **kwargs
+) -> nn.Module:
+    """Build a forecaster. factors > 0 wraps it to work on K principal components."""
     if name not in MODEL_REGISTRY:
         raise ValueError(f"unknown model {name!r}, choose from {sorted(MODEL_REGISTRY)}")
+    if factors:
+        if name == "convlstm":
+            raise ValueError("convlstm works on the full grid; use factors: 0")
+        inner = MODEL_REGISTRY[name]((factors, 1), n_exo, lookback, **kwargs)
+        return FactorWrapper(inner, factors, grid_shape)
     return MODEL_REGISTRY[name](grid_shape, n_exo, lookback, **kwargs)
 
 

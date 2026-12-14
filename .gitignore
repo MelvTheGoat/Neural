@@ -13,7 +13,7 @@ venv/
 .DS_Store
 
 # generated data and runs
-data/
-runs/
+/data/
+/runs/
 *.parquet
 *.pt

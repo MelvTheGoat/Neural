@@ -41,7 +41,7 @@ def test_quotes_reflect_the_true_surface():
     k = np.log(day["strike"].to_numpy() / F)
     from volsurf.data.simulator import atm_total_variance
 
-    theta = atm_total_variance(tau, row.variance, cfg)
+    theta = atm_total_variance(tau, row.var_slow, row.var_fast, cfg)
     true_vol = np.sqrt(ssvi_total_variance(k, theta, row.rho, row.eta, cfg.gamma) / tau)
     near = (np.abs(k) < 0.1) & np.isfinite(iv) & (tau > 0.05)
     # mids are rounded to a tick, so allow a small error

@@ -84,10 +84,13 @@ def train(hist: SurfaceHistory, cfg: TrainConfig, out_dir: str | Path | None = N
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.epochs, eta_min=cfg.lr * 0.05)
 
     n_params = sum(p.numel() for p in model.parameters())
+    # Persistence predicts zero change, so its normalised MSE is mean(y^2).
+    persistence_val = float(y_va.pow(2).mean())
     if verbose:
         print(
             f"model={cfg.model} params={n_params:,} train={len(split.train)} "
-            f"val={len(split.val)} test={len(split.test)}"
+            f"val={len(split.val)} test={len(split.test)}  "
+            f"persistence val mse={persistence_val:.4f}"
         )
 
     best_val, best_state, best_epoch, bad_epochs = np.inf, None, -1, 0

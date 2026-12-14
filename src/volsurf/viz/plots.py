@@ -48,11 +48,16 @@ def plot_surface_3d(iv: np.ndarray, grid: SurfaceGrid, title: str, path):
     X, Y = np.meshgrid(grid.x, grid.tau)
     fig = plt.figure(figsize=(8, 6))
     ax = fig.add_subplot(projection="3d")
-    surf = ax.plot_surface(X, Y, 100 * iv, cmap="viridis", edgecolor="none", alpha=0.95)
+    Z = 100 * iv
+    surf = ax.plot_surface(
+        X, Y, Z, cmap="viridis", edgecolor="k", linewidth=0.15, alpha=0.95, rstride=1, cstride=1
+    )
+    pad = 0.05 * (Z.max() - Z.min() + 1e-9)
+    ax.set_zlim(Z.min() - pad, Z.max() + pad)
     ax.set_xlabel("moneyness  ln(K/F) / sqrt(T)")
     ax.set_ylabel("time to expiry (years)")
     ax.set_zlabel("implied vol (%)")
-    ax.view_init(elev=25, azim=-130)
+    ax.view_init(elev=28, azim=-60)
     fig.colorbar(surf, shrink=0.6, pad=0.1, label="implied vol (%)")
     ax.set_title(title)
     return _save(fig, path)

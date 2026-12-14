@@ -1,7 +1,10 @@
+# Convolutional LSTM on the full tenor x moneyness grid.
 model: convlstm
+factors: 0            # works on the full grid by design
+use_exo: false
 model_kwargs:
-  hidden: 32
-  layers: 2
+  hidden: 16
+  layers: 1
   kernel: 3
 lookback: 20
 horizon: 1
@@ -12,4 +15,6 @@ weight_decay: 0.0001
 patience: 10
 lam_calendar: 1.0
 lam_butterfly: 1.0
+shrink: true
+n_seeds: 2
 seed: 0

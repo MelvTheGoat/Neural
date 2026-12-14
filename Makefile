@@ -21,7 +21,7 @@ surfaces:
 	volsurf build --source data/chain.csv.gz --out $(SURFACES) --jobs $(JOBS)
 
 experiments:
-	bash scripts/run_experiments.sh $(SURFACES)
+	bash scripts/run_experiments.sh $(SURFACES) data/chain_state.csv
 
 figures:
 	volsurf plot --surfaces $(SURFACES) --out reports/figures

@@ -1,7 +1,10 @@
+# Feed-forward network on the last 5 days, working in factor space.
 model: mlp
+factors: 6            # project surfaces onto 6 principal components
+use_exo: false        # spot features hurt out of sample (see README)
 model_kwargs:
-  hidden: 256
-  depth: 3
+  hidden: 64
+  depth: 2
   dropout: 0.1
   use_days: 5
 lookback: 20
@@ -13,4 +16,6 @@ weight_decay: 0.0001
 patience: 12
 lam_calendar: 1.0
 lam_butterfly: 1.0
+shrink: true          # keep only the part of the forecast the validation data supports
+n_seeds: 3            # ensemble of 3 networks
 seed: 0

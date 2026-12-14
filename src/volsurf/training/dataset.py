@@ -96,12 +96,16 @@ class Normalizer:
 class SurfaceWindows:
     """Indexable samples: (surface window, feature window, target change, today's iv)."""
 
-    def __init__(self, hist: SurfaceHistory, lookback: int = 20, horizon: int = 1):
+    def __init__(
+        self, hist: SurfaceHistory, lookback: int = 20, horizon: int = 1, use_exo: bool = True
+    ):
         self.hist = hist
         self.lookback = lookback
         self.horizon = horizon
         self.iv = hist.iv.astype(np.float32)
-        self.exo = market_features(hist.meta)
+        feats = market_features(hist.meta)
+        # use_exo=False keeps the array shape (N, 0) so models simply get no extra inputs
+        self.exo = feats if use_exo else feats[:, :0]
         self.norm: Normalizer | None = None
 
     def fit_normalizer(self, train_idx):

@@ -22,7 +22,7 @@ def neural_forecast(run_dir: str | Path, hist: SurfaceHistory, idx: np.ndarray) 
     model, cfg, norm, grid = load_checkpoint(Path(run_dir) / "model.pt")
     if grid != hist.grid:
         raise ValueError(f"{run_dir} was trained on a different grid")
-    win = SurfaceWindows(hist, cfg.lookback, cfg.horizon)
+    win = SurfaceWindows(hist, cfg.lookback, cfg.horizon, cfg.use_exo)
     win.norm = norm
     x_surf, x_exo, today = win.inputs(idx)
     d = predict_changes(model, torch.from_numpy(x_surf), torch.from_numpy(x_exo))
@@ -56,7 +56,7 @@ def build_report(
     test = split.test
     train_for_baseline = split.train
 
-    exo = SurfaceWindows(hist, 1, horizon).exo
+    exo = None  # the PCA baseline uses the surfaces only (spot features hurt out of sample)
     forecasts = {"persistence": Persistence().predict(iv, test)}
     pca = PCAFactorVAR(n_factors=5, lags=2, horizon=horizon)
     pca.fit(iv, train_for_baseline, exo, val_idx=split.val)

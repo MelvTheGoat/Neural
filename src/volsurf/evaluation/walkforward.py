@@ -30,7 +30,7 @@ import torch
 from volsurf.evaluation.metrics import error_by_cell, error_by_regime, evaluate_forecasts
 from volsurf.models.baselines import PCAFactorVAR, Persistence
 from volsurf.surface.build import SurfaceHistory
-from volsurf.training.dataset import Split, market_features
+from volsurf.training.dataset import Split
 from volsurf.training.trainer import TrainConfig, predict_changes, train
 
 
@@ -72,7 +72,7 @@ def run_walk_forward(
     oracle) for the same test dates.
     """
     iv = hist.iv
-    exo = market_features(hist.meta)
+    exo = None  # the PCA baseline uses the surfaces only (spot features hurt out of sample)
     lookback = max([c.lookback for c in configs.values()] + [2])
     splits = walk_forward_splits(len(hist), lookback, horizon, n_folds, test_share)
 

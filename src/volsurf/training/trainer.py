@@ -34,6 +34,7 @@ class TrainConfig:
     lam_butterfly: float = 1.0
     val_frac: float = 0.15
     test_frac: float = 0.15
+    use_exo: bool = True  # feed spot returns and realised vols next to the surfaces
     factors: int = 0  # > 0: network works on this many principal components
     shrink: bool = True  # scale forecasts by alpha in [0, 1] fitted on validation
     n_seeds: int = 1  # > 1 trains an ensemble and averages it
@@ -198,7 +199,7 @@ def train(
     """Train a model (or a seed ensemble). The normaliser only sees training dates."""
     if cfg.threads:
         torch.set_num_threads(cfg.threads)
-    windows = SurfaceWindows(hist, cfg.lookback, cfg.horizon)
+    windows = SurfaceWindows(hist, cfg.lookback, cfg.horizon, cfg.use_exo)
     if split is None:
         split = chronological_split(
             len(hist), cfg.lookback, cfg.horizon, cfg.val_frac, cfg.test_frac

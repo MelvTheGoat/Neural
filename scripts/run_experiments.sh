@@ -1,23 +1,21 @@
 #!/usr/bin/env bash
-# Train every model at several forecast horizons and write one report per horizon.
+# Walk-forward backtest of every model at several forecast horizons.
 #
-#   bash scripts/run_experiments.sh data/surfaces.npz
+#   bash scripts/run_experiments.sh data/surfaces.npz [data/chain_state.csv]
 #
+# The optional simulator state file adds the "oracle" ceiling to the reports.
 set -euo pipefail
 
 SURFACES=${1:-data/surfaces.npz}
+SIM_STATE=${2:-}
 HORIZONS=${HORIZONS:-"1 5 21"}
-MODELS=${MODELS:-"mlp lstm convlstm"}
+CONFIGS=${CONFIGS:-"configs/mlp.yaml configs/lstm.yaml configs/convlstm.yaml"}
 
 for h in $HORIZONS; do
-  runs=()
-  for m in $MODELS; do
-    out="runs/h${h}/${m}"
-    echo "=== ${m}, horizon ${h} ==="
-    volsurf train --surfaces "$SURFACES" --config "configs/${m}.yaml" --horizon "$h" --out "$out"
-    runs+=("$out")
-  done
-  volsurf evaluate --surfaces "$SURFACES" --runs "${runs[@]}" --horizon "$h" --out "reports/h${h}"
+  echo "=== horizon ${h} days ==="
+  # shellcheck disable=SC2086
+  volsurf backtest --surfaces "$SURFACES" --configs $CONFIGS --horizon "$h" \
+    ${SIM_STATE:+--sim-state "$SIM_STATE"} --out "reports/h${h}"
 done
 
 python scripts/summarize.py reports

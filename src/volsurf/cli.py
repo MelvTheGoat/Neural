@@ -79,6 +79,8 @@ def cmd_train(a):
         val = getattr(a, key)
         if val is not None:
             params[key] = val
+    if a.all_data:
+        params["test_frac"] = 0.0  # production model: train + validation only
     cfg = TrainConfig(**params)
     hist = SurfaceHistory.load(a.surfaces)
     out = a.out or f"runs/{cfg.model}"
@@ -217,6 +219,7 @@ def main(argv=None):
     s.add_argument("--horizon", type=int, default=None)
     s.add_argument("--lookback", type=int, default=None)
     s.add_argument("--seed", type=int, default=None)
+    s.add_argument("--all-data", action="store_true", help="no test block (for live use)")
     s.add_argument("--out", default=None)
     s.set_defaults(func=cmd_train)
 

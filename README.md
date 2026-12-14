@@ -19,9 +19,9 @@ option quotes ──► clean + forwards ──► implied vols ──► SVI fi
 | 2. Implied vol | Forward and discount factor backed out of put-call parity, then Black-76 inversion with a safeguarded Newton solver | `pricing/`, `surface/prep.py` |
 | 3. Smile fit | Raw SVI per expiry, fitted with the quasi-explicit method plus no-arbitrage penalties | `surface/svi.py` |
 | 4. Surface | Every day mapped onto the same tenor × moneyness grid, calendar-arbitrage safe | `surface/grid.py`, `surface/build.py` |
-| 5. Models | Persistence and PCA-factor VAR baselines; MLP, LSTM and ConvLSTM networks | `models/` |
+| 5. Models | Persistence and PCA-factor VAR baselines; MLP, LSTM and ConvLSTM networks, seed ensembles, shrinkage toward persistence | `models/`, `training/` |
 | 6. Loss | MSE plus differentiable calendar and butterfly arbitrage penalties | `models/losses.py` |
-| 7. Evaluation | Out-of-sample RMSE, R² vs persistence, Diebold-Mariano test, arbitrage rate, calm vs stressed days | `evaluation/` |
+| 7. Evaluation | Walk-forward backtest, R² vs persistence, Diebold-Mariano test, arbitrage rate, calm vs stressed days, and an oracle ceiling | `evaluation/` |
 
 ## Quick start
 
@@ -31,28 +31,24 @@ cd Neural
 pip install torch --index-url https://download.pytorch.org/whl/cpu   # or your CUDA build
 pip install -e ".[dev,live,plots]"
 
-# 1. make 8 years of synthetic option chains (about 6 million quotes)
-volsurf simulate --days 2000 --out data/synthetic_chain.csv.gz
+# 1. make 12 years of synthetic option chains (about 11 million quotes)
+volsurf simulate --days 3000 --out data/chain.csv.gz
 
-# 2. fit a surface for every day
-volsurf build --source data/synthetic_chain.csv.gz --out data/surfaces.npz
+# 2. fit a surface for every day (about 15 minutes on 4 cores)
+volsurf build --source data/chain.csv.gz --out data/surfaces.npz
 
-# 3. train the networks
-volsurf train --config configs/mlp.yaml      --out runs/mlp
-volsurf train --config configs/lstm.yaml     --out runs/lstm
-volsurf train --config configs/convlstm.yaml --out runs/convlstm
+# 3. walk-forward backtest of every model at 1, 5 and 21 days (writes reports/h*/)
+bash scripts/run_experiments.sh data/surfaces.npz data/chain_state.csv
 
-# 4. compare everything on the test period, write tables and charts
-volsurf evaluate --runs runs/mlp runs/lstm runs/convlstm --out reports
-
-# 5. forecast tomorrow's surface from the latest day
-volsurf forecast --run runs/convlstm
+# 4. train a model on all the data and forecast the next surface
+volsurf train --config configs/lstm.yaml --horizon 5 --all-data --out runs/lstm
+volsurf forecast --run runs/lstm --out reports/forecast.png
 
 # charts of the surface and its history
 volsurf plot --out reports/figures
 ```
 
-Run the tests with `pytest`.
+Or just `make all`. Run the tests with `pytest`.
 
 ## Using real market data
 
@@ -134,21 +130,36 @@ noisy fits. That keeps the output free of calendar arbitrage.
 
 ### 4. Models
 
-All models see the **last 20 surfaces** plus market features (1-day and 5-day return,
-5-day and 21-day realised vol). They predict the **change** in the surface, not its level.
-Surfaces are very persistent, so "tomorrow = today" is already a strong forecast. A model
-only adds value if it can explain part of the change.
+All models see the **last 20 surfaces** and predict the **change** in the surface over
+the horizon, not its level. Surfaces are very persistent, so "no change" is already a
+strong forecast. A model only adds value if it can explain part of the change.
 
 | Model | Idea |
 |---|---|
 | `persistence` | Tomorrow = today. The benchmark to beat. |
 | `pca_var` | 5 principal components (level, skew, term structure ...) + a ridge VAR(2) on their changes. The classic approach (Cont & da Fonseca, 2002). |
-| `mlp` | Last 5 surfaces and features flattened into a feed-forward network. |
-| `lstm` | Each day becomes one vector; an LSTM reads the 20-day sequence. |
-| `convlstm` | Each surface is a small image (tenor × moneyness). A convolutional LSTM learns local patterns that hold anywhere on the surface, with coordinate channels so it still knows where it is. |
+| `mlp` | Feed-forward network on the last 5 days, in factor space. |
+| `lstm` | An LSTM reads 20 days of factor scores. |
+| `convlstm` | Each surface is a small image (tenor × moneyness). A convolutional LSTM learns local patterns that hold anywhere on the surface, with coordinate channels so it still knows where it is. Works on the full grid. |
 
-Every network's last layer starts at zero, so an untrained network *is* the persistence
-forecast. Training has to earn every deviation from it.
+Daily surface changes are mostly noise, so the design choices are about **not fitting noise**:
+
+- **Start at persistence.** Every network's last layer starts at zero, so an untrained
+  network *is* the persistence forecast. Training has to earn every deviation from it.
+- **Factor space.** The MLP and LSTM project each surface onto 6 principal components
+  (fitted on training dates only) and forecast those 6 numbers instead of 81 noisy grid
+  points.
+- **Seed ensembles.** Each model is an average of several networks trained with different
+  seeds. They latch onto different noise, and averaging cancels much of it.
+- **Shrinkage toward persistence.** After training, the forecast change is scaled by
+  α ∈ [0, 1], fitted on the validation block. α is the lower end of a one-standard-error
+  band (Newey-West), so the model only keeps the part of its signal that held up on unseen
+  data. A model with no real skill gets α ≈ 0 and falls back to persistence. The PCA
+  baseline gets the same treatment.
+- **Surfaces only.** Spot returns and realised vols can be added as inputs
+  (`use_exo: true`). In the backtest they made forecasts worse: the relationships they
+  pick up change from one regime to the next. The surface already carries the market
+  state. So they are off by default.
 
 ### 5. Loss with no-arbitrage penalties
 
@@ -164,11 +175,26 @@ loss adds two differentiable penalties on the predicted surface:
 loss = MSE(predicted change, real change) + λ_cal · calendar + λ_fly · butterfly
 ```
 
-### 6. Evaluation
+### 6. Evaluation: walk-forward backtest
 
-Data is split by time: 70% train, 15% validation (early stopping), 15% test. Samples whose
-target would cross into the next block are dropped, and the scaling is fitted on training
-dates only, so nothing from the future leaks in. All models are scored on the same test days.
+One train/test split is not enough here. With a 21-day target, a single test block holds
+only about 20 independent observations, so the result depends on which market regime
+lands in it. So the backtest rolls forward through time:
+
+```
+fold 1:  |-------- train --------|- val -|== test ==|
+fold 2:  |------------ train ------------|- val -|== test ==|
+fold 3:  |---------------- train ----------------|- val -|== test ==|
+fold 4:  |-------------------- train --------------------|- val -|== test ==|
+```
+
+- **train**: all dates before the validation block (expanding window)
+- **val**: the year before the fold, for early stopping and shrinkage
+- **test**: the next unseen block. The 4 test blocks cover the last 40% of the history.
+
+Gaps of `horizon` days between blocks mean no target overlaps the next block. Scaling and
+PCA are fitted on training dates only. Every model, baselines included, is refitted on
+every fold with the same data. Test forecasts from all folds are pooled and scored together:
 
 - **RMSE / MAE** in vol points (1 vol point = 1% implied vol)
 - **R² vs persistence**: share of the persistence error the model removes
@@ -176,6 +202,10 @@ dates only, so nothing from the future leaks in. All models are scored on the sa
 - **Diebold-Mariano test** vs persistence with a Newey-West variance and the Harvey-Leybourne-Newbold correction
 - **Arbitrage-free %** of forecast surfaces
 - Errors on **calm vs stressed** days (top 20% of ATM vol)
+- **Oracle** (simulated data only): the forecast you would make if you knew the hidden
+  market state exactly. Each state variable is moved to its expected value at the horizon
+  and the true surface is rebuilt. No model can know the hidden state, so this is the
+  **ceiling** on how predictable the surface is.
 
 ## The market simulator
 
@@ -210,13 +240,16 @@ src/volsurf/
   viz/            charts
   cli.py          the volsurf command
 configs/          model settings (YAML)
+scripts/          experiment runner and summary table
+docs/images/      charts used in this README
 tests/            pytest suite
 ```
 
 ## Limitations
 
-- The headline results are on simulated data. The same commands run on real data. Expect
-  real-data gains over persistence to be smaller: daily surface moves are mostly noise.
+- The headline results are on simulated data. The same commands run on real data. Real
+  surfaces have sources of predictability the simulator does not have (the volatility risk
+  premium, stale quotes, event calendars), and also more noise.
 - Yahoo quotes can be stale outside market hours. Fetch near the close.
 - American-style options (like SPY) are treated as European. For index options (SPX) this is
   exact; for ETFs the early-exercise premium of OTM options is small.

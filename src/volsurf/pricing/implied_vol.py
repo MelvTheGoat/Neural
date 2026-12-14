@@ -60,14 +60,7 @@ def implied_vol_black76(
 
     intrinsic = np.maximum(sign * (F - K), 0.0)
     upper = np.where(is_call, F, K)
-    valid = (
-        np.isfinite(p)
-        & (T > 0)
-        & (F > 0)
-        & (K > 0)
-        & (p > intrinsic + 1e-12 * F)
-        & (p < upper)
-    )
+    valid = np.isfinite(p) & (T > 0) & (F > 0) & (K > 0) & (p > intrinsic + 1e-12 * F) & (p < upper)
 
     sigma = np.full(p.shape, np.nan)
     if not valid.any():

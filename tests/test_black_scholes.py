@@ -37,7 +37,8 @@ def test_delta_matches_finite_difference():
     h = 1e-4
     for is_call in (True, False):
         fd = (
-            bs_price(S + h, K, T, r, sigma, q, is_call) - bs_price(S - h, K, T, r, sigma, q, is_call)
+            bs_price(S + h, K, T, r, sigma, q, is_call)
+            - bs_price(S - h, K, T, r, sigma, q, is_call)
         ) / (2 * h)
         assert bs_delta(S, K, T, r, sigma, q, is_call) == pytest.approx(fd, rel=1e-5)
 

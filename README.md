@@ -9,7 +9,95 @@ option quotes ──► clean + forwards ──► implied vols ──► SVI fi
            forecast ◄── neural net (MLP / LSTM / ConvLSTM) ◄── last 20 surfaces ◄──┘
 ```
 
-<!-- RESULTS -->
+<p align="center">
+  <img src="docs/images/surface_calm.png" width="49%">
+  <img src="docs/images/surface_stressed.png" width="49%">
+</p>
+
+## Results
+
+12 years of daily option chains from the built-in market simulator: 3,000 trading days,
+about 3,800 listed quotes and 21 expiries a day (about 1,300 usable out-of-the-money quotes
+after cleaning). See [the simulator](#the-market-simulator) for
+why, and [using real market data](#using-real-market-data) to run it on real chains.
+
+### 1. Surface construction
+
+Because the simulator knows the true surface, we can measure the error added by the whole
+quotes → forwards → implied vols → SVI → grid pipeline:
+
+| | |
+|---|---|
+| SVI fit error vs market quotes | **0.036 vol points** on average |
+| Error vs the true surface | **0.012 vol points** median, 0.033 mean |
+| Days with calendar arbitrage | **0 of 3,000** |
+| Days with butterfly arbitrage | **0 of 3,000** |
+
+The largest errors sit in the far call wing of short expiries (x = +0.2, 0.11 vol points on
+average), where quotes run out and the fit has to extrapolate.
+
+<p align="center"><img src="docs/images/smiles.png" width="70%"></p>
+
+### 2. Forecasting
+
+Walk-forward backtest, 4 folds, 1,190 test days (the last 40% of the history), every model
+refitted on every fold. **R² vs persistence** is the share of the "no change" error a model
+removes. The **oracle** knows the simulator's hidden state, so it marks the most that *any*
+model could achieve.
+
+<p align="center"><img src="docs/images/results_r2.png" width="75%"></p>
+
+| Horizon | Best model | R² vs persistence | Oracle ceiling | Share of ceiling captured |
+|---|---|---:|---:|---:|
+| 1 day | LSTM | +0.7% | +1.4% | ~50% |
+| 5 days | LSTM | +1.6% | +5.2% | ~30% |
+| 21 days | MLP | +4.1% | +10.6% | ~40% |
+
+<details>
+<summary>Full table (RMSE in vol points, Diebold-Mariano p-value vs persistence, direction hit rate on 30d ATM vol)</summary>
+
+| horizon | model | RMSE (vol pts) | R² vs persistence | DM p-value | hit rate |
+|---:|---|---:|---:|---:|---:|
+| 1d | persistence | 0.783 | +0.000 | – | – |
+| 1d | pca_var | 0.783 | -0.001 | 0.859 | 50.7% |
+| 1d | mlp | 0.784 | -0.003 | 0.38 | 50.6% |
+| 1d | lstm | 0.780 | +0.007 | 0.151 | 50.8% |
+| 1d | convlstm | 0.786 | -0.008 | 0.274 | 50.3% |
+| 1d | oracle | 0.778 | +0.014 | 0.00406 | 51.2% |
+| 5d | persistence | 1.626 | +0.000 | – | – |
+| 5d | pca_var | 1.632 | -0.008 | 0.688 | 53.4% |
+| 5d | mlp | 1.643 | -0.022 | 0.264 | 51.8% |
+| 5d | lstm | 1.613 | +0.016 | 0.514 | 54.4% |
+| 5d | convlstm | 1.685 | -0.074 | 0.0804 | 56.8% |
+| 5d | oracle | 1.582 | +0.052 | 0.00438 | 55.0% |
+| 21d | persistence | 2.677 | +0.000 | – | – |
+| 21d | pca_var | 2.759 | -0.063 | 0.332 | 55.5% |
+| 21d | mlp | 2.622 | +0.041 | 0.224 | 57.0% |
+| 21d | lstm | 2.705 | -0.021 | 0.733 | 54.9% |
+| 21d | convlstm | 2.815 | -0.106 | 0.287 | 57.9% |
+| 21d | oracle | 2.531 | +0.106 | 0.0225 | 55.9% |
+
+Per-fold numbers, calm vs stressed errors and charts are in [`reports/`](reports/).
+</details>
+
+**What this shows**
+
+- **Most of a daily surface move is unpredictable.** Even the oracle only removes 1.4% of
+  the 1-day error. Predictability grows with the horizon (5.2% at 5 days, 10.6% at 21 days),
+  because mean reversion builds up while the noise grows only with the square root of time.
+- **The best networks capture a third to a half of what is capturable.** The LSTM leads at 1
+  and 5 days; the factor MLP leads at 21 days and is positive or flat in every fold. None of
+  the learned models is statistically significant over these 4.5 test years (the oracle is).
+  That is the honest result for a signal this small.
+- **Working in factor space is what makes the networks robust.** The ConvLSTM, which works
+  on the full grid, does well in calm folds (+6% to +10% at 21 days) but collapses in the
+  high-vol 2025–26 regime (−45%). The factor models degrade gracefully.
+- **Every forecast surface is free of static arbitrage** (100% for every model and horizon).
+- **More inputs made forecasts worse.** Adding spot returns and realised vols flipped one
+  fold from +6% to −16% for the PCA model. The surface already carries the market state.
+
+<p align="center"><img src="docs/images/forecast_path_21d.png" width="90%"></p>
+
 
 ## What is in here
 

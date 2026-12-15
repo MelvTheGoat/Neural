@@ -34,6 +34,10 @@ def main(root="reports"):
     (root / "summary.md").write_text(text)
     print(text)
 
+    from volsurf.viz.plots import plot_r2_summary
+
+    plot_r2_summary(all_.reset_index(), root / "summary.png")
+
 
 if __name__ == "__main__":
     main(*sys.argv[1:])

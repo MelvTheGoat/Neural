@@ -188,3 +188,32 @@ def plot_training_curves(histories: dict[str, list[dict]], path):
     ax.set_ylabel("normalised MSE (dashed = train)")
     ax.legend()
     return _save(fig, path)
+
+
+def plot_r2_summary(table: pd.DataFrame, path):
+    """Grouped bars: out-of-sample R² vs persistence per horizon and model.
+
+    table: columns horizon, model, oos_r2 (one row per pair).
+    """
+    models = [m for m in ("pca_var", "mlp", "lstm", "convlstm") if m in set(table["model"])]
+    horizons = sorted(table["horizon"].unique())
+    width = 0.8 / len(models)
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    for j, m in enumerate(models):
+        vals = [
+            100 * table[(table.horizon == h) & (table.model == m)]["oos_r2"].iloc[0]
+            for h in horizons
+        ]
+        x = np.arange(len(horizons)) + (j - (len(models) - 1) / 2) * width
+        ax.bar(x, vals, width * 0.92, color=MODEL_COLORS.get(m), label=m)
+    if "oracle" in set(table["model"]):
+        for i, h in enumerate(horizons):
+            v = 100 * table[(table.horizon == h) & (table.model == "oracle")]["oos_r2"].iloc[0]
+            ax.hlines(v, i - 0.45, i + 0.45, color="k", lw=2, ls="--")
+        ax.plot([], [], color="k", lw=2, ls="--", label="oracle (ceiling)")
+    ax.axhline(0, color="k", lw=0.8)
+    ax.set_xticks(range(len(horizons)), [f"{h}-day" for h in horizons])
+    ax.set_ylabel("R² vs persistence (%)")
+    ax.set_title("Walk-forward out-of-sample R² (higher is better, 0 = 'no change')")
+    ax.legend(ncol=3, fontsize=8, loc="lower left")
+    return _save(fig, path)

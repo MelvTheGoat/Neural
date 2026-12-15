@@ -132,6 +132,12 @@ def write_backtest_report(hist, test_idx, forecasts, folds, horizon, out_dir):
     ).T
     table = table.join(regimes.add_prefix("rmse_")).join(folds)
     table.to_csv(out / "metrics.csv")
+    np.savez_compressed(
+        out / "forecasts.npz",
+        dates=hist.dates[test_idx].astype("int64"),
+        realised=realised,
+        **forecasts,
+    )
 
     md = _markdown(table, hist, test_idx, horizon, explained=None)
     fold_md = ["", "Out-of-sample R² vs persistence in each walk-forward fold:", ""]

@@ -5,7 +5,8 @@ All errors are in implied vol points (1 vol point = 0.01).
 rmse / mae         error of the forecast surface vs the realised one
 oos_r2             1 - SSE(model) / SSE(persistence). Share of the persistence
                    error the model removes. > 0 means it beats "no change".
-dir_acc_atm        how often the sign of the forecast 30d ATM change is right
+dir_acc_atm        how often the sign of the forecast 30d ATM change is right, on the
+                   days the model calls a direction (a "no change" forecast is skipped)
 dm_stat / dm_p     Diebold-Mariano test of equal accuracy vs persistence, with a
                    Newey-West variance (daily losses are autocorrelated). A small
                    p-value with a negative statistic means the model is
@@ -65,8 +66,12 @@ def evaluate_forecasts(
         err = pred - realised
         daily = (err**2).mean(axis=(1, 2))
         pred_move = pred[:, row_30d, atm_col] - today[:, row_30d, atm_col]
-        moved = np.abs(true_move) > 1e-6
-        dir_acc = np.mean(np.sign(pred_move[moved]) == np.sign(true_move[moved]))
+        called = (np.abs(true_move) > 1e-6) & (np.abs(pred_move) > 1e-9)
+        dir_acc = (
+            np.mean(np.sign(pred_move[called]) == np.sign(true_move[called]))
+            if called.any()
+            else np.nan
+        )
         if name == reference:
             dm_stat, dm_p = np.nan, np.nan
             dir_acc = np.nan

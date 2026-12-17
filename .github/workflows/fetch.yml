@@ -1,0 +1,51 @@
+name: Fetch SPY chain
+
+# Saves today's SPY option chain from Yahoo Finance about 30 minutes before the
+# US close. GitHub cron is in UTC and New York changes its clocks, so there are
+# two schedules: 20:30 UTC is 15:30 in winter, 19:30 UTC is 15:30 in summer.
+# `volsurf live-fetch` lets only the run inside 15:00-16:00 New York through.
+on:
+  schedule:
+    - cron: "30 19 * * 1-5"
+    - cron: "30 20 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      ignore_time:
+        description: "Fetch now, outside the 15:00-16:00 New York window"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-data
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install (fetch only, no torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy pandas scipy pyyaml "yfinance>=0.2.40"
+          pip install --no-deps -e .
+      - name: Fetch and check
+        id: fetch
+        run: |
+          volsurf live-fetch --ticker SPY --out data/live \
+            ${{ (github.event_name == 'workflow_dispatch' && inputs.ignore_time) && '--ignore-time' || '' }}
+      - name: Commit snapshot
+        if: steps.fetch.outputs.saved != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/live
+          git commit -m "data: SPY chain $(basename ${{ steps.fetch.outputs.saved }} .csv.gz | sed 's/SPY_//')"
+          git pull --rebase
+          git push

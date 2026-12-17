@@ -14,9 +14,19 @@ option quotes ──► clean + forwards ──► implied vols ──► SVI fi
   <img src="docs/images/surface_stressed.png" width="49%">
 </p>
 
+## Live data
+
+A scheduled GitHub Action saves the real SPY option chain every trading day, about 30
+minutes before the close ([`data/live/`](data/live/)). Every Friday a second Action rebuilds
+the surfaces from all real days so far and writes
+[`reports/live/summary.md`](reports/live/summary.md) with the
+[latest real surface](reports/live/surface_latest.png). Once 25 trading days are in, the
+summary also tests the models, trained on simulated data only, on real days they have never
+seen. The results below are still all from the simulator.
+
 ## Results
 
-12 years of daily option chains from the built-in market simulator: 3,000 trading days,
+12 simulated years of daily option chains from the built-in market simulator: 3,000 trading days,
 about 3,800 listed quotes and 21 expiries a day (about 1,300 usable out-of-the-money quotes
 after cleaning). See [the simulator](#the-market-simulator) for
 why, and [using real market data](#using-real-market-data) to run it on real chains.
@@ -33,8 +43,9 @@ quotes → forwards → implied vols → SVI → grid pipeline:
 | Days with calendar arbitrage | **0 of 3,000** |
 | Days with butterfly arbitrage | **0 of 3,000** |
 
-The largest errors sit in the far call wing of short expiries (x = +0.2, 0.11 vol points on
-average), where quotes run out and the fit has to extrapolate.
+The largest errors sit in the far call wing (x = +0.2, 0.11 vol points on average across
+tenors, 0.26 at 1 month), where quotes run out and the fit has to extrapolate. Full numbers
+in [`reports/construction.md`](reports/construction.md).
 
 <p align="center"><img src="docs/images/smiles.png" width="70%"></p>
 
@@ -49,33 +60,33 @@ model could achieve.
 
 | Horizon | Best model | R² vs persistence | Oracle ceiling | Share of ceiling captured |
 |---|---|---:|---:|---:|
-| 1 day | LSTM | +0.7% | +1.4% | ~50% |
-| 5 days | LSTM | +1.6% | +5.2% | ~30% |
-| 21 days | MLP | +4.1% | +10.6% | ~40% |
+| 1 day | LSTM | +1.0% | +1.4% | ~70% |
+| 5 days | LSTM | +2.2% | +5.2% | ~40% |
+| 21 days | MLP | +3.9% | +10.6% | ~35% |
 
 <details>
 <summary>Full table (RMSE in vol points, Diebold-Mariano p-value vs persistence, direction hit rate on 30d ATM vol)</summary>
 
 | horizon | model | RMSE (vol pts) | R² vs persistence | DM p-value | hit rate |
 |---:|---|---:|---:|---:|---:|
-| 1d | persistence | 0.783 | +0.000 | – | – |
-| 1d | pca_var | 0.783 | -0.001 | 0.859 | 50.7% |
-| 1d | mlp | 0.784 | -0.003 | 0.38 | 50.6% |
-| 1d | lstm | 0.780 | +0.007 | 0.151 | 50.8% |
-| 1d | convlstm | 0.786 | -0.008 | 0.274 | 50.3% |
-| 1d | oracle | 0.778 | +0.014 | 0.00406 | 51.2% |
-| 5d | persistence | 1.626 | +0.000 | – | – |
-| 5d | pca_var | 1.632 | -0.008 | 0.688 | 53.4% |
-| 5d | mlp | 1.643 | -0.022 | 0.264 | 51.8% |
-| 5d | lstm | 1.613 | +0.016 | 0.514 | 54.4% |
-| 5d | convlstm | 1.685 | -0.074 | 0.0804 | 56.8% |
-| 5d | oracle | 1.582 | +0.052 | 0.00438 | 55.0% |
-| 21d | persistence | 2.677 | +0.000 | – | – |
-| 21d | pca_var | 2.759 | -0.063 | 0.332 | 55.5% |
-| 21d | mlp | 2.622 | +0.041 | 0.224 | 57.0% |
-| 21d | lstm | 2.705 | -0.021 | 0.733 | 54.9% |
-| 21d | convlstm | 2.815 | -0.106 | 0.287 | 57.9% |
-| 21d | oracle | 2.531 | +0.106 | 0.0225 | 55.9% |
+| 1d | persistence | 0.784 | +0.000 | – | – |
+| 1d | pca_var | 0.785 | -0.001 | 0.861 | 50.8% |
+| 1d | mlp | 0.786 | -0.004 | 0.335 | 50.8% |
+| 1d | lstm | 0.780 | +0.010 | 0.0629 | 51.1% |
+| 1d | convlstm | 0.788 | -0.008 | 0.28 | 49.3% |
+| 1d | oracle | 0.779 | +0.014 | 0.00404 | 51.3% |
+| 5d | persistence | 1.627 | +0.000 | – | – |
+| 5d | pca_var | 1.633 | -0.008 | 0.691 | 53.5% |
+| 5d | mlp | 1.642 | -0.018 | 0.339 | 51.9% |
+| 5d | lstm | 1.608 | +0.022 | 0.245 | 55.9% |
+| 5d | convlstm | 1.692 | -0.082 | 0.0585 | 57.0% |
+| 5d | oracle | 1.584 | +0.052 | 0.00431 | 55.0% |
+| 21d | persistence | 2.678 | +0.000 | – | – |
+| 21d | pca_var | 2.761 | -0.063 | 0.329 | 55.9% |
+| 21d | mlp | 2.625 | +0.039 | 0.296 | 55.6% |
+| 21d | lstm | 2.703 | -0.019 | 0.739 | 51.8% |
+| 21d | convlstm | 2.830 | -0.117 | 0.239 | 56.2% |
+| 21d | oracle | 2.532 | +0.106 | 0.0226 | 56.1% |
 
 Per-fold numbers, calm vs stressed errors and charts are in [`reports/`](reports/).
 </details>
@@ -85,16 +96,17 @@ Per-fold numbers, calm vs stressed errors and charts are in [`reports/`](reports
 - **Most of a daily surface move is unpredictable.** Even the oracle only removes 1.4% of
   the 1-day error. Predictability grows with the horizon (5.2% at 5 days, 10.6% at 21 days),
   because mean reversion builds up while the noise grows only with the square root of time.
-- **The best networks capture a third to a half of what is capturable.** The LSTM leads at 1
-  and 5 days; the factor MLP leads at 21 days and is positive or flat in every fold. None of
-  the learned models is statistically significant over these 4.5 test years (the oracle is).
-  That is the honest result for a signal this small.
+- **The best networks capture roughly a third to two thirds of what is capturable.** The LSTM
+  leads at 1 and 5 days; the factor MLP leads at 21 days and is positive or flat in every
+  fold. None of the learned models is statistically significant at the 5% level over the
+  roughly 1,190 test days (the oracle is). That is the honest result for a signal this small.
 - **Working in factor space is what makes the networks robust.** The ConvLSTM, which works
-  on the full grid, does well in calm folds (+6% to +10% at 21 days) but collapses in the
-  high-vol 2025–26 regime (−45%). The factor models degrade gracefully.
+  on the full grid, does well in the other folds (+7% to +11% at 21 days) but collapses in
+  the simulated high-vol stretch in fold 3 (−51%). The factor models degrade gracefully.
 - **Every forecast surface is free of static arbitrage** (100% for every model and horizon).
-- **More inputs made forecasts worse.** Adding spot returns and realised vols flipped one
-  fold from +6% to −16% for the PCA model. The surface already carries the market state.
+- **More inputs made forecasts worse.** In development runs, adding spot returns and
+  realised vols (`use_exo: true`) hurt out of sample, so they are off by default. The surface
+  already carries the market state.
 
 <p align="center"><img src="docs/images/forecast_path_21d.png" width="90%"></p>
 
@@ -136,18 +148,40 @@ volsurf forecast --run runs/lstm --out reports/forecast.png
 volsurf plot --out reports/figures
 ```
 
-Or just `make all`. Run the tests with `pytest`.
+Or just `make all`. Run the tests with `pytest`. The README charts and the construction
+report come from `python scripts/readme_figures.py` and `python scripts/construction_report.py`.
 
 ## Using real market data
 
 **Free, going forward (Yahoo).** Yahoo only gives today's chain, not history. Save a
-snapshot every trading day and the history builds up by itself:
+snapshot every trading day and the history builds up by itself. This repo does that with
+two GitHub Actions:
+
+- [`fetch.yml`](.github/workflows/fetch.yml) runs `volsurf live-fetch` on weekdays. GitHub
+  cron is in UTC, so it is scheduled at 19:30 and 20:30 UTC and a guard lets through only
+  the run that lands between 15:00 and 16:00 in New York. The snapshot is checked before
+  it is committed: too few quotes, too few expiries or mostly zero bids fail the run, so a
+  bad day shows up red instead of as an empty file. On market holidays it saves nothing.
+- [`live-summary.yml`](.github/workflows/live-summary.yml) runs `volsurf live-summary` on
+  Fridays and commits `reports/live/`.
+
+Scheduled Actions only run from the repository's default branch, and they need
+Settings → Actions → General → Workflow permissions → "Read and write". Both workflows can
+also be started by hand from the Actions tab.
+
+Yahoo sometimes blocks or rate-limits requests from GitHub's servers. If the fetch keeps
+failing there, run the same command from your own machine with cron:
 
 ```bash
-volsurf fetch --ticker SPY --out data/live
-# cron, every weekday 15 minutes before the US close:
-# 45 15 * * 1-5  cd /path/to/Neural && volsurf fetch --ticker SPY --out data/live
+# every weekday at 15:30 New York time (set the machine's time zone, or adjust)
+30 15 * * 1-5  cd /path/to/Neural && volsurf live-fetch --ticker SPY --out data/live && git add data/live && git commit -qm "data: SPY chain $(date +\%F)" && git push -q
+```
+
+To work with the real days yourself:
+
+```bash
 volsurf build --source data/live --out data/surfaces_spy.npz
+volsurf live-summary --source data/live --out reports/live --runs models/h5/mlp models/h5/lstm
 ```
 
 **Historical files.** `volsurf build` reads a file, a folder or a glob and detects the format:
@@ -326,9 +360,13 @@ src/volsurf/
   training/       windowed dataset, chronological splits, training loop
   evaluation/     metrics, Diebold-Mariano, report
   viz/            charts
+  live.py         daily fetch guard, snapshot check, weekly real-data summary
   cli.py          the volsurf command
 configs/          model settings (YAML)
-scripts/          experiment runner and summary table
+data/live/        real SPY snapshots, one per trading day (written by the fetch Action)
+models/h5/        MLP and LSTM trained on simulated data, used for the real-data test
+reports/live/     weekly real-data summary (written by the summary Action)
+scripts/          experiment runner, summary table, construction report, README charts
 docs/images/      charts used in this README
 tests/            pytest suite
 ```

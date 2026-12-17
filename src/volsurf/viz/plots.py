@@ -137,6 +137,17 @@ def plot_history(dates, iv_hist: np.ndarray, grid: SurfaceGrid, path, spot=None)
     return _save(fig, path)
 
 
+def plot_atm_history(dates, atm_vol: np.ndarray, ticker: str, path):
+    """30-day ATM vol (in vol points) over every collected day."""
+    fig, ax = plt.subplots(figsize=(9, 3))
+    ax.plot(pd.to_datetime(dates), atm_vol, marker="o", ms=3, lw=1)
+    ax.set_ylabel("30d ATM vol (%)")
+    ax.set_title(f"{ticker} 30-day ATM implied vol, real data")
+    fig.autofmt_xdate()
+    fig.tight_layout()
+    return _save(fig, path)
+
+
 def plot_error_heatmaps(errors: dict[str, np.ndarray], grid: SurfaceGrid, path):
     """RMSE per grid point (vol points) for each model, same colour scale."""
     names = list(errors)

@@ -7,6 +7,8 @@ volsurf train     --surfaces data/surfaces.npz --config configs/convlstm.yaml --
 volsurf evaluate  --surfaces data/surfaces.npz --runs runs/mlp runs/lstm runs/convlstm
 volsurf forecast  --surfaces data/surfaces.npz --run runs/convlstm
 volsurf plot      --surfaces data/surfaces.npz --out reports/figures
+volsurf live-fetch   --ticker SPY --out data/live
+volsurf live-summary --source data/live --out reports/live
 """
 
 from __future__ import annotations
@@ -187,6 +189,47 @@ def cmd_plot(a):
     print(f"charts written to {out}/")
 
 
+def cmd_live_fetch(a):
+    """Guarded daily fetch for the scheduled workflow: skip, save, or fail loudly."""
+    from datetime import datetime, timezone
+
+    from volsurf.data.yahoo import fetch_chain, save_snapshot
+    from volsurf.live import NEW_YORK, SnapshotRules, check_snapshot, should_fetch
+
+    now = datetime.fromisoformat(a.now) if a.now else datetime.now(timezone.utc)
+    go, reason = should_fetch(now, a.out, a.ticker, ignore_time=a.ignore_time)
+    print(reason)
+    if not go:
+        return
+    chain = fetch_chain(a.ticker)
+    today = now.astimezone(NEW_YORK).date()
+    quote_day = pd.Timestamp(chain["date"].iloc[0]).date()
+    if quote_day != today:
+        # Yahoo's latest session is an earlier day: a market holiday. Nothing to save.
+        print(f"latest session is {quote_day}, not {today} (market holiday?), nothing saved")
+        return
+    rules = SnapshotRules(a.min_quotes, a.min_expiries, a.max_zero_bid)
+    problems = check_snapshot(chain, today, rules)
+    if problems:
+        raise SystemExit("snapshot rejected, nothing saved:\n  " + "\n  ".join(problems))
+    path = save_snapshot(chain, a.out, a.ticker)
+    size_kb = path.stat().st_size / 1024
+    print(
+        f"saved {len(chain):,} quotes, {chain['expiry'].nunique()} expiries to {path} "
+        f"({size_kb:.0f} KB)"
+    )
+    gh_out = os.environ.get("GITHUB_OUTPUT")
+    if gh_out:
+        with open(gh_out, "a") as f:
+            f.write(f"saved={path}\n")
+
+
+def cmd_live_summary(a):
+    from volsurf.live import live_summary
+
+    print(live_summary(a.source, a.out, a.runs, a.horizon, a.ticker, a.jobs))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="volsurf", description="Neural volatility surface forecaster")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -194,7 +237,7 @@ def main(argv=None):
     s = sub.add_parser("simulate", help="generate a synthetic option chain history")
     s.add_argument("--days", type=int, default=2000)
     s.add_argument("--seed", type=int, default=7)
-    s.add_argument("--start", default="2016-01-04")
+    s.add_argument("--start", default="2010-01-04")
     s.add_argument("--out", default="data/synthetic_chain.csv.gz")
     s.set_defaults(func=cmd_simulate)
 
@@ -252,6 +295,25 @@ def main(argv=None):
     s.add_argument("--date", default=None)
     s.add_argument("--out", default="reports/figures")
     s.set_defaults(func=cmd_plot)
+
+    s = sub.add_parser("live-fetch", help="guarded daily fetch used by the scheduled workflow")
+    s.add_argument("--ticker", default="SPY")
+    s.add_argument("--out", default="data/live")
+    s.add_argument("--ignore-time", action="store_true", help="skip the trading-hours check")
+    s.add_argument("--now", default=None, help="ISO time with offset, for testing")
+    s.add_argument("--min-quotes", type=int, default=2000)
+    s.add_argument("--min-expiries", type=int, default=8)
+    s.add_argument("--max-zero-bid", type=float, default=0.5)
+    s.set_defaults(func=cmd_live_fetch)
+
+    s = sub.add_parser("live-summary", help="summarise the real snapshots collected so far")
+    s.add_argument("--source", default="data/live")
+    s.add_argument("--out", default="reports/live")
+    s.add_argument("--runs", nargs="*", default=None, help="trained models to test on real days")
+    s.add_argument("--horizon", type=int, default=5)
+    s.add_argument("--ticker", default="SPY")
+    s.add_argument("--jobs", type=int, default=1)
+    s.set_defaults(func=cmd_live_summary)
 
     a = p.parse_args(argv)
     a.func(a)

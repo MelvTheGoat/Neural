@@ -2,7 +2,7 @@ SURFACES ?= data/surfaces.npz
 DAYS ?= 3000
 JOBS ?= 4
 
-.PHONY: install test lint data surfaces experiments figures all clean
+.PHONY: install test lint data surfaces experiments figures readme all clean
 
 install:
 	pip install torch --index-url https://download.pytorch.org/whl/cpu
@@ -26,7 +26,11 @@ experiments:
 figures:
 	volsurf plot --surfaces $(SURFACES) --out reports/figures
 
-all: data surfaces experiments figures
+readme:
+	python scripts/construction_report.py data/chain.csv.gz $(SURFACES) reports
+	python scripts/readme_figures.py $(SURFACES) data/chain.csv.gz reports docs/images
+
+all: data surfaces experiments figures readme
 
 clean:
 	rm -rf runs reports

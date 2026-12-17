@@ -32,6 +32,12 @@ def main(root="reports"):
         )
     text = "\n".join(lines) + "\n"
     (root / "summary.md").write_text(text)
+    (root / "README.md").write_text(
+        "# Backtest reports\n\n"
+        "Everything in `h1/`, `h5/`, `h21/` and `summary.md` comes from the built-in market "
+        "simulator. Dates in these files are the simulator's own calendar, not real market "
+        "history. Real SPY data is collected separately in `live/`.\n"
+    )
     print(text)
 
     from volsurf.viz.plots import plot_r2_summary

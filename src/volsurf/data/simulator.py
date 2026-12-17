@@ -42,7 +42,7 @@ TRADING_DAYS = 252
 
 @dataclass
 class MarketConfig:
-    start: str = "2016-01-04"
+    start: str = "2010-01-04"
     n_days: int = 2000
     spot0: float = 4000.0
     seed: int = 7
